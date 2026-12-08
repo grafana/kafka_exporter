@@ -1,11 +1,20 @@
 GO    := GO111MODULE=on go
-PROMU := $(shell go env GOPATH)/bin/promu
-pkgs   = $(shell $(GO) list ./...)
+PROMU := $(GOPATH)/bin/promu
+pkgs   = $(shell $(GO) list ./... | grep -v /vendor/)
+UNAME_S := $(shell uname -s | tr A-Z a-z)
+UNAME_M := $(shell uname -m)
+
+ifeq ($(findstring aarch64,$(UNAME_M)),aarch64)
+    ARCH := arm64
+else
+    ARCH := $(subst x86_64,amd64,$(patsubst i%86,386,$(UNAME_M)))
+endif
 
 PREFIX                  ?= $(shell pwd)
 BIN_DIR                 ?= $(shell pwd)
 DOCKER_IMAGE_NAME       ?= kafka-exporter
 DOCKER_IMAGE_TAG        ?= $(subst /,-,$(shell git rev-parse --abbrev-ref HEAD))
+#TAG 					:= $(shell echo `if [ "$(TRAVIS_BRANCH)" = "master" ] || [ "$(TRAVIS_BRANCH)" = "" ] ; then echo "latest"; else echo $(TRAVIS_BRANCH) ; fi`)
 
 PUSHTAG                 ?= type=registry,push=true
 DOCKER_PLATFORMS        ?= linux/amd64,linux/s390x,linux/arm64,linux/ppc64le
@@ -14,7 +23,7 @@ all: format build test
 
 style:
 	@echo ">> checking code style"
-	@gofmt -d $(shell find . -name '*.go') | grep '^'; test $$? -eq 1
+	@! gofmt -d $(shell find . -path ./vendor -prune -o -name '*.go' -print) | grep '^'
 
 test:
 	@echo ">> running tests"
@@ -30,11 +39,13 @@ vet:
 
 build: promu
 	@echo ">> building binaries"
+	@$(GO) mod vendor
 	@$(PROMU) build --prefix $(PREFIX)
+
 
 crossbuild: promu
 	@echo ">> crossbuilding binaries"
-	@$(PROMU) crossbuild --go=1.20
+	@$(PROMU) crossbuild --go=1.27
 
 tarball: promu
 	@echo ">> building release tarball"
@@ -59,24 +70,74 @@ release: promu github-release
 	@$(PROMU) release .tarballs
 
 promu:
-	@$(GO) install github.com/prometheus/promu@v0.14.0
+	@GOOS=$(UNAME_S) GOARCH=$(ARCH) $(GO) install github.com/prometheus/promu@v0.14.0
+PROMU=$(shell go env GOPATH)/bin/promu
 
 github-release:
-	@$(GO) install github.com/github-release/github-release@v0.10.0
-	@$(GO) mod tidy
+	@GOOS=$(shell uname -s | tr A-Z a-z) \
+		GOARCH=$(subst x86_64,amd64,$(patsubst i%86,386,$(shell uname -m))) \
+		$(GO) install github.com/github-release/github-release@v0.10.0
+	$(GO) mod tidy
 
-# Simplify fmt, tidy, lint commands by removing vendor checks
-.PHONY: fmt tidy lint
+# Run go fmt against code
+.PHONY: fmt
 fmt:
-	@gofmt -w -s $(shell find . -type f -name '*.go')
+	@find . -type f -name '*.go'| grep -v "/vendor/" | xargs gofmt -w -s
 
+# Run mod tidy against code
+.PHONY: tidy
 tidy:
 	@go mod tidy
 
+# Run golang lint against code
+# Enabled linters and formatters live in .golangci.yml
+.PHONY: lint
 lint: golangci-lint
-	@$(GOLANG_LINT) run
+	@$(GOLANG_LINT) run --timeout 30m
 
+# Run gosec security checks
+.PHONY: sec
+sec: gosec
+	@$(GOSEC) ./...
+
+# Run staticcheck
+.PHONY: staticcheck
+staticcheck: staticcheck-bin
+	@$(STATICCHECK) ./...
+
+# find or download golangci-lint
+# download golangci-lint if necessary
 golangci-lint:
-	@$(GO) install github.com/golangci/golangci-lint/cmd/golangci-lint@v1.52.2
+ifeq (, $(shell which golangci-lint))
+	@GOOS=$(shell uname -s | tr A-Z a-z) \
+    		GOARCH=$(subst x86_64,amd64,$(patsubst i%86,386,$(shell uname -m))) \
+    		$(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
+GOLANG_LINT=$(shell go env GOPATH)/bin/golangci-lint
+else
+GOLANG_LINT=$(shell which golangci-lint)
+endif
 
-.PHONY: all style format build test vet tarball docker promu
+# Ensure gosec is installed
+gosec:
+ifeq (, $(shell which gosec))
+	@GOOS=$(shell uname -s | tr A-Z a-z) \
+    		GOARCH=$(subst x86_64,amd64,$(patsubst i%86,386,$(shell uname -m))) \
+    		$(GO) install github.com/securego/gosec/v2/cmd/gosec@latest
+GOSEC=$(shell go env GOPATH)/bin/gosec
+else
+GOSEC=$(shell which gosec)
+endif
+
+# Ensure staticcheck is installed
+staticcheck-bin:
+ifeq (, $(shell which staticcheck))
+	@GOOS=$(shell uname -s | tr A-Z a-z) \
+    		GOARCH=$(subst x86_64,amd64,$(patsubst i%86,386,$(shell uname -m))) \
+    		$(GO) install honnef.co/go/tools/cmd/staticcheck@latest
+STATICCHECK=$(shell go env GOPATH)/bin/staticcheck
+else
+STATICCHECK=$(shell which staticcheck)
+endif
+
+
+.PHONY: all style format build test vet tarball docker promu sec staticcheck

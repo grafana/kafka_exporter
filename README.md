@@ -1,10 +1,14 @@
 ![kafka_exporter](https://socialify.git.ci/danielqsj/kafka_exporter/image?description=1&font=Inter&forks=1&pattern=Signal&stargazers=1&theme=Light)
 
-# kafka_exporter
+kafka_exporter
+==============
+
+[![CI](https://github.com/danielqsj/kafka_exporter/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/danielqsj/kafka_exporter/actions/workflows/ci.yml)[![Docker Pulls](https://img.shields.io/docker/pulls/danielqsj/kafka-exporter.svg)](https://hub.docker.com/r/danielqsj/kafka-exporter)[![Go Report Card](https://goreportcard.com/badge/github.com/danielqsj/kafka_exporter)](https://goreportcard.com/report/github.com/danielqsj/kafka_exporter)[![Language](https://img.shields.io/badge/language-Go-red.svg)](https://github.com/danielqsj/kafka_exporter)[![GitHub release](https://img.shields.io/badge/release-1.12.0-green.svg)](https://github.com/danielqsj/kafka_exporter/releases)[![License](https://img.shields.io/badge/license-Apache%202-4EB1BA.svg)](https://www.apache.org/licenses/LICENSE-2.0.html)
 
 Kafka exporter for Prometheus. For other metrics from Kafka, have a look at the [JMX exporter](https://github.com/prometheus/jmx_exporter).
 
-## Table of Contents
+Table of Contents
+-----------------
 
 - [Compatibility](#compatibility)
 - [Dependency](#dependency)
@@ -15,7 +19,7 @@ Kafka exporter for Prometheus. For other metrics from Kafka, have a look at the 
 - [Run](#run)
   - [Run Binary](#run-binary)
   - [Run Docker Image](#run-docker-image)
-- - [Run Docker Compose](#run-docker-compose)
+  - [Run Docker Compose](#run-docker-compose)
 - [Flags](#flags)
   - [Notes](#notes)
 - [Metrics](#metrics)
@@ -27,21 +31,25 @@ Kafka exporter for Prometheus. For other metrics from Kafka, have a look at the 
 - [Donation](#donation)
 - [License](#license)
 
-## Compatibility
+Compatibility
+-------------
 
 Support [Apache Kafka](https://kafka.apache.org) version 0.10.1.0 (and later).
 
-## Dependency
+Dependency
+----------
 
 - [Prometheus](https://prometheus.io)
-- [Sarama](https://shopify.github.io/sarama)
+- [Sarama](https://github.com/IBM/sarama)
 - [Golang](https://golang.org)
 
-## Download
+Download
+--------
 
-Binary can be downloaded from [Releases](https://github.com/wildum/kafka_exporter/releases) page.
+Binary can be downloaded from [Releases](https://github.com/danielqsj/kafka_exporter/releases) page.
 
-## Compile
+Compile
+-------
 
 ### Build Binary
 
@@ -55,15 +63,17 @@ make
 make docker
 ```
 
-## Docker Hub Image
+Docker Hub Image
+----------------
 
 ```shell
-docker pull grafana/kafka-exporter:latest
+docker pull danielqsj/kafka-exporter:latest
 ```
 
-It can be used directly instead of having to build the image yourself. ([Docker Hub grafana/kafka-exporter](https://hub.docker.com/r/grafana/kafka-exporter)\)
+It can be used directly instead of having to build the image yourself. ([Docker Hub danielqsj/kafka-exporter](https://hub.docker.com/r/danielqsj/kafka-exporter)\)
 
-## Run
+Run
+---
 
 ### Run Binary
 
@@ -74,41 +84,42 @@ kafka_exporter --kafka.server=kafka:9092 [--kafka.server=another-server ...]
 ### Run Docker Image
 
 ```
-docker run -ti --rm -p 9308:9308 grafana/kafka-exporter --kafka.server=kafka:9092 [--kafka.server=another-server ...]
+docker run -ti --rm -p 9308:9308 danielqsj/kafka-exporter --kafka.server=kafka:9092 [--kafka.server=another-server ...]
 ```
 
 ### Run Docker Compose
-
-make a `docker-compose.yml` flie
-
+make a `docker-compose.yml` file
 ```
 services:
   kafka-exporter:
-    image: danielqsj/kafka-exporter
+    image: danielqsj/kafka-exporter 
     command: ["--kafka.server=kafka:9092", "[--kafka.server=another-server ...]"]
     ports:
-      - 9308:9308
+      - 9308:9308     
 ```
-
 then run it
-
 ```
 docker-compose up -d
 ```
 
-## Flags
+Flags
+-----
 
 This image is configurable using different flags
 
 | Flag name                      | Default        | Description                                                                                                                                    |
-| ------------------------------ | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+|--------------------------------|----------------|------------------------------------------------------------------------------------------------------------------------------------------------|
 | kafka.server                   | kafka:9092     | Addresses (host:port) of Kafka server                                                                                                          |
 | kafka.version                  | 2.0.0          | Kafka broker version                                                                                                                           |
 | sasl.enabled                   | false          | Connect using SASL/PLAIN                                                                                                                       |
 | sasl.handshake                 | true           | Only set this to false if using a non-Kafka SASL proxy                                                                                         |
 | sasl.username                  |                | SASL user name                                                                                                                                 |
 | sasl.password                  |                | SASL user password                                                                                                                             |
-| sasl.mechanism                 |                | SASL mechanism can be plain, scram-sha512, scram-sha256                                                                                        |
+| sasl.mechanism                 | plain          | SASL SCRAM SHA algorithm: sha256 or sha512 or SASL mechanism: gssapi, awsiam or oauthbearer                                                    |
+| sasl.aws-region                | AWS_REGION env | The AWS region for IAM SASL authentication                                                                                                     |
+| sasl.oauthbearer-token-url     |                | The url to retrieve OAuthBearer tokens from, for OAuthBearer SASL authentication                                                               |
+| sasl.oauthbearer-token-file    |                | Path to a file containing an OAuthBearer token (e.g. a Kubernetes projected service account token). Re-read on each SASL handshake. Takes precedence over `sasl.oauthbearer-token-url` |
+| sasl.oauthbearer-scopes        |                | The comma-separated scopes to use for OAuthBearer SASL authentication authentication                                                               |
 | sasl.service-name              |                | Service name when using Kerberos Auth                                                                                                          |
 | sasl.kerberos-config-path      |                | Kerberos config path                                                                                                                           |
 | sasl.realm                     |                | Kerberos realm                                                                                                                                 |
@@ -125,9 +136,9 @@ This image is configurable using different flags
 | server.tls.ca-file             |                | The certificate authority file for the web server                                                                                              |
 | server.tls.cert-file           |                | The certificate file for the web server                                                                                                        |
 | server.tls.key-file            |                | The key file for the web server                                                                                                                |
-| topic.filter                   | .\*            | Regex that determines which topics to collect                                                                                                  |
+| topic.filter                   | .*             | Regex that determines which topics to collect                                                                                                  |
 | topic.exclude                  | ^$             | Regex that determines which topics to exclude                                                                                                  |
-| group.filter                   | .\*            | Regex that determines which consumer groups to collect                                                                                         |
+| group.filter                   | .*             | Regex that determines which consumer groups to collect                                                                                         |
 | group.exclude                  | ^$             | Regex that determines which consumer groups to exclude                                                                                         |
 | web.listen-address             | :9308          | Address to listen on for web interface and telemetry                                                                                           |
 | web.telemetry-path             | /metrics       | Path under which to expose metrics                                                                                                             |
@@ -139,7 +150,7 @@ This image is configurable using different flags
 | offset.show-all                | true           | Whether show the offset/lag for all consumer group, otherwise, only show connected consumer groups                                             |
 | concurrent.enable              | false          | If true, all scrapes will trigger kafka operations otherwise, they will share results. WARN: This should be disabled on large clusters         |
 | topic.workers                  | 100            | Number of topic workers                                                                                                                        |
-| max.offsets                    | 1000           | Maximum number of offsets to store in the interpolation table for a partition                                                                  |
+| verbosity                      | 0              | Verbosity log level                                                                                                                            |
 
 ### Notes
 
@@ -150,7 +161,8 @@ For example:
 
 If you need to disable `sasl.handshake`, you could add flag `--no-sasl.handshake`
 
-## Metrics
+Metrics
+-------
 
 Documents about exposed Prometheus metrics.
 
@@ -160,8 +172,8 @@ For details on the underlying metrics please see [Apache Kafka](https://kafka.ap
 
 **Metrics details**
 
-| Name                | Exposed information                    |
-| ------------------- | -------------------------------------- |
+| Name                | Exposed information                   |
+|---------------------|----------------------------------------|
 | `kafka_brokers`     | Number of Brokers in the Kafka Cluster |
 | `kafka_broker_info` | Information about the Kafka Broker     |
 
@@ -171,14 +183,23 @@ For details on the underlying metrics please see [Apache Kafka](https://kafka.ap
 # HELP kafka_brokers Number of Brokers in the Kafka Cluster.
 # TYPE kafka_brokers gauge
 kafka_brokers 3
+# HELP kafka_broker_info Information about the Kafka Broker.
+# TYPE kafka_broker_info gauge
+kafka_broker_info{address="b-1.kafka-example.org:9092",id="1"} 1
+kafka_broker_info{address="b-2.kafka-example.org:9092",id="2"} 2
+kafka_broker_info{address="b-3.kafka-example.org:9092",id="3"} 3
 ```
 
 ### Topics
 
+**Required permissions**
+
+Describe all topics.
+
 **Metrics details**
 
-| Name                                               | Exposed information                                 |
-| -------------------------------------------------- | --------------------------------------------------- |
+| Name                                               | Exposed information                                |
+|----------------------------------------------------|-----------------------------------------------------|
 | `kafka_topic_partitions`                           | Number of partitions for this Topic                 |
 | `kafka_topic_partition_current_offset`             | Current Offset of a Broker at Topic/Partition       |
 | `kafka_topic_partition_oldest_offset`              | Oldest Offset of a Broker at Topic/Partition        |
@@ -226,23 +247,33 @@ kafka_topic_partition_under_replicated_partition{partition="0",topic="__consumer
 
 ### Consumer Groups
 
+**Required permissions**
+
+Describe all groups. KIP-848 groups also require Describe access to their
+subscribed topics.
+
+On Kafka 3.8+, the exporter uses the group type from `ListGroups` to select
+`ConsumerGroupDescribe` or `DescribeGroups`. Kafka 3.7 KIP-848 is not supported
+because it is early access and `ListGroups` does not expose the group type. Set
+`kafka.version` to the broker version.
+
 **Metrics details**
 
-| Name                                                         | Exposed informations                                                                                |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| `kafka_consumergroup_current_offset`                         | Current Offset of a ConsumerGroup at Topic/Partition                                                |
-| `kafka_consumergroup_current_offset_sum`                     | Current Offset of a ConsumerGroup at Topic for all partitions                                       |
-| `kafka_consumergroup_uncommitted_offsets`                    | Current Approximate count of uncommitted offsets for a ConsumerGroup at Topic/Partition             |
-| `kafka_consumergroup_uncommitted_offsets_sum`                | Current Approximate count of uncommitted offsets for a ConsumerGroup at Topic for all partitions    |
-| `kafka_consumergroup_members`                                | Amount of members in a consumer group"                                                              |
-| `kafka_consumergroupzookeeper_uncommitted_offsets_zookeeper` | Current Approximate count of uncommitted offsets(zookeeper) for a ConsumerGroup at Topic/Partition" |
+| Name                                         | Exposed information                                                     |
+|----------------------------------------------|--------------------------------------------------------------------------|
+| `kafka_consumergroup_current_offset`         | Current Offset of a ConsumerGroup at Topic/Partition                     |
+| `kafka_consumergroup_current_offset_sum`     | Current Offset of a ConsumerGroup at Topic for all partitions            |
+| `kafka_consumergroup_uncommitted_offsets`                    | Current Approximate Lag of a ConsumerGroup at Topic/Partition            |
+| `kafka_consumergroup_uncommitted_offsets_sum`                | Current Approximate Lag of a ConsumerGroup at Topic for all partitions   |
+| `kafka_consumergroupzookeeper_uncommitted_offsets_zookeeper` | Current Approximate Lag(zookeeper) of a ConsumerGroup at Topic/Partition |
+| `kafka_consumergroup_members`                | Amount of members in a consumer group                                    |
 
 #### Important Note
 
 To be able to collect the metrics `kafka_consumergroupzookeeper_uncommitted_offsets_zookeeper`, you must set the following flags:
 
-- `use.consumelag.zookeeper`: enable collect consume lag from zookeeper
-- `zookeeper.server`: address for connection to zookeeper
+* `use.consumelag.zookeeper`: enable collect consume lag from zookeeper
+* `zookeeper.server`: address for connection to zookeeper
 
 **Metrics output example**
 
@@ -251,63 +282,80 @@ To be able to collect the metrics `kafka_consumergroupzookeeper_uncommitted_offs
 # TYPE kafka_consumergroup_current_offset gauge
 kafka_consumergroup_current_offset{consumergroup="KMOffsetCache-kafka-manager-3806276532-ml44w",partition="0",topic="__consumer_offsets"} -1
 
-# HELP kafka_consumergroup_uncommitted_offsets Current Approximate count of uncommitted offsets for a ConsumerGroup at Topic/Partition
+# HELP kafka_consumergroup_current_offset_sum Current Offset of a ConsumerGroup at Topic for all partitions
+# TYPE kafka_consumergroup_current_offset_sum gauge
+kafka_consumergroup_current_offset_sum{consumergroup="KMOffsetCache-kafka-manager-3806276532-ml44w",topic="__consumer_offsets"} -1
+
+# HELP kafka_consumergroup_uncommitted_offsets Current Approximate Lag of a ConsumerGroup at Topic/Partition
 # TYPE kafka_consumergroup_uncommitted_offsets gauge
 kafka_consumergroup_uncommitted_offsets{consumergroup="KMOffsetCache-kafka-manager-3806276532-ml44w",partition="0",topic="__consumer_offsets"} 1
-```
 
-### Consumer Lag
+# HELP kafka_consumergroup_uncommitted_offsets_sum Current Approximate Lag of a ConsumerGroup at Topic for all partitions
+# TYPE kafka_consumergroup_uncommitted_offsets_sum gauge
+kafka_consumergroup_uncommitted_offsets_sum{consumergroup="KMOffsetCache-kafka-manager-3806276532-ml44w",topic="__consumer_offsets"} 1
 
-**Metric Details**
-
-| Name                               | Exposed information                                                          |
-| ---------------------------------- | ---------------------------------------------------------------------------- |
-| `kafka_consumer_lag_millis`        | Current approximation of consumer lag for a ConsumerGroup at Topic/Partition |
-| `kafka_consumer_lag_extrapolation` | Indicates that a consumer group lag estimation used extrapolation            |
-| `kafka_consumer_lag_interpolation` | Indicates that a consumer group lag estimation used interpolation            |
-
-**Metrics output example**
+# HELP kafka_consumergroup_members Amount of members in a consumer group
+# TYPE kafka_consumergroup_members gauge
+kafka_consumergroup_members{consumergroup="KMOffsetCache-kafka-manager-3806276532-ml44w"} 1
 
 ```
-# HELP kafka_consumer_lag_extrapolation Indicates that a consumer group lag estimation used extrapolation
-# TYPE kafka_consumer_lag_extrapolation counter
-kafka_consumer_lag_extrapolation{consumergroup="perf-consumer-74084",partition="0",topic="test"} 1
 
-# HELP kafka_consumer_lag_interpolation Indicates that a consumer group lag estimation used interpolation
-# TYPE kafka_consumer_lag_interpolation counter
-kafka_consumer_lag_interpolation{consumergroup="perf-consumer-74084",partition="0",topic="test"} 1
+#### Do not see any Consumer group or Lag information
 
-# HELP kafka_consumer_lag_millis Current approximation of consumer lag for a ConsumerGroup at Topic/Partition
-# TYPE kafka_consumer_lag_millis gauge
-kafka_consumer_lag_millis{consumergroup="perf-consumer-74084",partition="0",topic="test"} 3.4457231197552e+10
+The consumer group metrics would not be available, if there is no consumer with a consumer group.
+
+Run consumer with a consumer group using command line tool
+```bash
+kafka-console-consumer.sh \
+    --consumer.config /path/to/client.properties \
+    --bootstrap-server localhost:9092 \
+    --topic test \
+    --group test-conusmer-group \
+    --from-beginning
 ```
 
-## Grafana Dashboard
+Grafana Dashboard
+-------
 
 Grafana Dashboard ID: 7589, name: Kafka Exporter Overview.
 
 For details of the dashboard please see [Kafka Exporter Overview](https://grafana.com/grafana/dashboards/7589-kafka-exporter-overview/).
 
-## Lag Estimation
+Contribute
+----------
 
-The technique to estimate lag for a consumer group, topic, and partition is taken from the [Lightbend Kafka Lag Exporter](https://github.com/lightbend/kafka-lag-exporter).
+If you like Kafka Exporter, please give me a star. This will help more people know Kafka Exporter.
 
-Once the exporter starts up, sampling of the next offset to be produced begins. The interpolation table is built from these samples, and the current offset for each monitored consumer group are compared against values in the table. If an upper and lower bound for the current offset of a consumer group are in the table, the interpolation technique is used. If only an upper bound is container within the table, extrapolation is used.
+Please feel free to send me [pull requests](https://github.com/danielqsj/kafka_exporter/pulls).
 
-For the lag computation, the number of offsets for each partition is trimmed down to `max.offsets` (default 1000), with the oldest offsets removed first.
+Contributors ✨
+----------
 
-## Contribute
+Thanks goes to these wonderful people:
 
-To contribute to the upstream project, please open a [pull request](https://github.com/danielqsj/kafka_exporter/pulls).
+<a href="https://github.com/danielqsj/kafka_exporter/graphs/contributors">
+<img src="https://contrib.rocks/image?repo=danielqsj/kafka_exporter" />
+</a>
 
-To contribute to this fork please open a [pull request here](https://github.com/wildum/kafka_exporter/pulls)
+Star ⭐
+----------
 
-## Donation
+<a href="https://www.star-history.com/?repos=danielqsj%2Fkafka_exporter&type=date&legend=bottom-right">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=danielqsj/kafka_exporter&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=danielqsj/kafka_exporter&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=danielqsj/kafka_exporter&type=date&legend=top-left" />
+ </picture>
+</a>
 
-To donate to the developer of the project this is forked from please use the donation link below
+Donation
+--------
+
+Your donation will encourage me to continue to improve Kafka Exporter. Support Alipay donation.
 
 ![](https://github.com/danielqsj/kafka_exporter/raw/master/alipay.jpg)
 
-## License
+License
+-------
 
 Code is licensed under the [Apache License 2.0](https://github.com/danielqsj/kafka_exporter/blob/master/LICENSE).

@@ -1,10 +1,11 @@
-FROM        golang:alpine AS build
+FROM        quay.io/prometheus/busybox:latest
+MAINTAINER  Daniel Qian <qsj.daniel@gmail.com>
 
-ADD . /src
-WORKDIR /src
-RUN go build -o /server
+ARG TARGETARCH
+ARG BIN_DIR=.build/linux-${TARGETARCH}/
 
-FROM golang:alpine
+COPY ${BIN_DIR}/kafka_exporter /bin/kafka_exporter
+
 EXPOSE     9308
-COPY --from=build /server /
-ENTRYPOINT [ "/server" ]
+USER nobody
+ENTRYPOINT [ "/bin/kafka_exporter" ]
