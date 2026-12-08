@@ -4,28 +4,40 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"flag"
-	"io/ioutil"
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 
-	"github.com/Shopify/sarama"
-	kingpin "github.com/alecthomas/kingpin/v2"
-	klog "github.com/go-kit/log"
-	"github.com/go-kit/log/level"
+	"github.com/IBM/sarama"
+	"github.com/alecthomas/kingpin/v2"
+	gokitlog "github.com/go-kit/log"
 	"github.com/grafana/kafka_exporter/exporter"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	plog "github.com/prometheus/common/promlog"
 	plogflag "github.com/prometheus/common/promlog/flag"
+
+	versionCollector "github.com/prometheus/client_golang/prometheus/collectors/version"
 	"github.com/prometheus/common/version"
 	"github.com/rcrowley/go-metrics"
+	"k8s.io/klog/v2"
+)
+
+const (
+	INFO  = 0
+	DEBUG = 1
 )
 
 func init() {
 	metrics.UseNilMetrics = true
-	prometheus.MustRegister(version.NewCollector("kafka_exporter"))
+	prometheus.MustRegister(versionCollector.NewCollector("kafka_exporter"))
 }
+
+//func toFlag(name string, help string) *kingpin.FlagClause {
+//	flag.CommandLine.String(name, "", help) // hack around flag.Parse and klog.init flags
+//	return kingpin.Flag(name, help)
+//}
 
 // hack around flag.Parse and klog.init flags
 func toFlagString(name string, help string, value string) *string {
@@ -68,7 +80,8 @@ func main() {
 		groupExclude  = toFlagString("group.exclude", "Regex that determines which consumer groups to exclude.", "^$")
 		logSarama     = toFlagBool("log.enable-sarama", "Turn on Sarama logging, default is false.", false, "false")
 
-		opts = exporter.Options{}
+		opts              = exporter.Options{}
+		verbosityLogLevel int
 	)
 
 	toFlagStringsVar("kafka.server", "Address (host:port) of Kafka server.", "kafka:9092", &opts.Uri)
@@ -76,7 +89,11 @@ func main() {
 	toFlagBoolVar("sasl.handshake", "Only set this to false if using a non-Kafka SASL proxy, default is true.", true, "true", &opts.UseSASLHandshake)
 	toFlagStringVar("sasl.username", "SASL user name.", "", &opts.SaslUsername)
 	toFlagStringVar("sasl.password", "SASL user password.", "", &opts.SaslPassword)
-	toFlagStringVar("sasl.mechanism", "The SASL SCRAM SHA algorithm sha256 or sha512 or gssapi as mechanism", "", &opts.SaslMechanism)
+	toFlagStringVar("sasl.aws-region", "The AWS region for IAM SASL authentication", os.Getenv("AWS_REGION"), &opts.SaslAwsRegion)
+	toFlagStringVar("sasl.oauthbearer-token-url", "The url to retrieve OAuthBearer tokens from, for OAuthBearer SASL authentication", "", &opts.SaslOAuthBearerTokenUrl)
+	toFlagStringVar("sasl.oauthbearer-token-file", "Path to a file containing an OAuthBearer token (e.g. a Kubernetes projected service account token). The file is re-read on each SASL handshake. Takes precedence over sasl.oauthbearer-token-url.", "", &opts.SaslOAuthBearerTokenFile)
+	toFlagStringVar("sasl.oauthbearer-scopes", "The comma-separated scopes to use for OAuthBearer SASL authentication", "", &opts.SaslOAuthBearerScopes)
+	toFlagStringVar("sasl.mechanism", "SASL SCRAM SHA algorithm: sha256 or sha512 or SASL mechanism: gssapi, awsiam or oauthbearer", "", &opts.SaslMechanism)
 	toFlagStringVar("sasl.service-name", "Service name when using kerberos Auth", "", &opts.ServiceName)
 	toFlagStringVar("sasl.kerberos-config-path", "Kerberos config path", "", &opts.KerberosConfigPath)
 	toFlagStringVar("sasl.realm", "Kerberos realm", "", &opts.Realm)
@@ -102,8 +119,11 @@ func main() {
 	toFlagBoolVar("offset.show-all", "Whether show the offset/lag for all consumer group, otherwise, only show connected consumer groups, default is true", true, "true", &opts.OffsetShowAll)
 	toFlagBoolVar("concurrent.enable", "If true, all scrapes will trigger kafka operations otherwise, they will share results. WARN: This should be disabled on large clusters. Default is false", false, "false", &opts.AllowConcurrent)
 	toFlagIntVar("topic.workers", "Number of topic workers", 100, "100", &opts.TopicWorkers)
+	toFlagIntVar("group.workers", "Number of consumer group workers", 100, "100", &opts.GroupWorkers)
 	toFlagBoolVar("kafka.allow-auto-topic-creation", "If true, the broker may auto-create topics that we requested which do not already exist, default is false.", false, "false", &opts.AllowAutoTopicCreation)
+	toFlagIntVar("verbosity", "Verbosity log level", 0, "0", &verbosityLogLevel)
 	toFlagIntVar("max.offsets", "Maximum number of offsets to store in the interpolation table for a partition", 1000, "1000", &opts.MaxOffsets)
+	toFlagStringVar("group.metrics.timeout", "Timeout for emitting consumer group metrics", "5m", &opts.GroupMetricsTimeout)
 
 	plConfig := plog.Config{}
 	plogflag.AddFlags(kingpin.CommandLine, &plConfig)
@@ -111,11 +131,42 @@ func main() {
 	kingpin.HelpFlag.Short('h')
 	kingpin.Parse()
 
-	if *logSarama {
-		sarama.Logger = log.New(os.Stdout, "[sarama] ", log.LstdFlags)
+	// --verbosity 1 or more keeps turning on the exporter's debug logs.
+	if verbosityLogLevel >= DEBUG && plConfig.Level != nil && plConfig.Level.String() == "info" {
+		_ = plConfig.Level.Set("debug")
 	}
+	logger := plog.New(&plConfig)
 
-	setup(*listenAddress, *metricsPath, *topicFilter, *topicExclude, *groupFilter, *groupExclude, *logSarama, opts)
+	setup(*listenAddress, *metricsPath, *topicFilter, *topicExclude, *groupFilter, *groupExclude, *logSarama, opts, verbosityLogLevel, logger)
+}
+
+func newHTTPHandler(metricsPath string, metricsHandler http.Handler) http.Handler {
+	mux := http.NewServeMux()
+
+	mux.Handle(metricsPath, metricsHandler)
+	if metricsPath != "/" {
+		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			_, err := w.Write([]byte(`<html>
+	        <head><title>Kafka Exporter</title></head>
+	        <body>
+	        <h1>Kafka Exporter</h1>
+	        <p><a href='` + metricsPath + `'>Metrics</a></p>
+	        </body>
+	        </html>`))
+			if err != nil {
+				klog.Error("Error handle / request", err)
+			}
+		})
+	}
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		// need more specific sarama check
+		_, err := w.Write([]byte("ok"))
+		if err != nil {
+			klog.Error("Error handle /healthz request", err)
+		}
+	})
+
+	return mux
 }
 
 func setup(
@@ -127,48 +178,41 @@ func setup(
 	groupExclude string,
 	logSarama bool,
 	opts exporter.Options,
+	verbosityLogLevel int,
+	logger gokitlog.Logger,
 ) {
-	w := klog.NewSyncWriter(os.Stdout)
-	logger := klog.NewLogfmtLogger(w)
+	klog.InitFlags(flag.CommandLine)
+	if err := flag.Set("logtostderr", "true"); err != nil {
+		klog.Errorf("Error on setting logtostderr to true: %v", err)
+	}
+	err := flag.Set("v", strconv.Itoa(verbosityLogLevel))
+	if err != nil {
+		klog.Errorf("Error on setting v to %v: %v", strconv.Itoa(verbosityLogLevel), err)
+	}
+	defer klog.Flush()
 
-	level.Info(logger).Log("Starting kafka_exporter", version.BuildContext())
-	level.Debug(logger).Log("Build context", version.BuildContext())
+	klog.V(INFO).Infoln("Starting kafka_exporter", version.Info())
+	klog.V(DEBUG).Infoln("Build context", version.BuildContext())
+
+	if logSarama {
+		sarama.Logger = log.New(os.Stdout, "[sarama] ", log.LstdFlags)
+	}
 
 	exp, err := exporter.New(logger, opts, topicFilter, topicExclude, groupFilter, groupExclude)
 	if err != nil {
-		level.Error(logger).Log(err.Error())
-		return
+		klog.Fatalln(err)
 	}
 	defer exp.Close()
 	prometheus.MustRegister(exp)
 
-	http.Handle(metricsPath, promhttp.Handler())
-	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		_, err := w.Write([]byte(`<html>
-	        <head><title>Kafka Exporter</title></head>
-	        <body>
-	        <h1>Kafka Exporter</h1>
-	        <p><a href='` + metricsPath + `'>Metrics</a></p>
-	        </body>
-	        </html>`))
-		if err != nil {
-			level.Error(logger).Log("Error handle / request", err)
-		}
-	})
-	http.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		// need more specific sarama check
-		_, err := w.Write([]byte("ok"))
-		if err != nil {
-			level.Error(logger).Log("Error handle /healthz request", err)
-		}
-	})
+	mux := newHTTPHandler(metricsPath, promhttp.Handler())
 
 	if opts.ServerUseTLS {
-		level.Info(logger).Log("Listening on HTTPS", listenAddress)
+		klog.V(INFO).Infoln("Listening on HTTPS", listenAddress)
 
 		_, err := exporter.CanReadCertAndKey(opts.ServerTlsCertFile, opts.ServerTlsKeyFile)
 		if err != nil {
-			level.Error(logger).Log("error reading server cert and key")
+			klog.Error("error reading server cert and key")
 		}
 
 		clientAuthType := tls.NoClientCert
@@ -178,19 +222,20 @@ func setup(
 
 		certPool := x509.NewCertPool()
 		if opts.ServerTlsCAFile != "" {
-			if caCert, err := ioutil.ReadFile(opts.ServerTlsCAFile); err == nil {
-				certPool.AppendCertsFromPEM(caCert)
+			if caCert, err := os.ReadFile(opts.ServerTlsCAFile); err == nil {
+				if !certPool.AppendCertsFromPEM(caCert) {
+					klog.Errorf("no PEM certificates found in server.tls.ca-file %q", opts.ServerTlsCAFile)
+				}
 			} else {
-				level.Error(logger).Log("error reading server ca")
+				klog.Error("error reading server ca")
 			}
 		}
 
 		tlsConfig := &tls.Config{
-			ClientCAs:                certPool,
-			ClientAuth:               clientAuthType,
-			MinVersion:               tls.VersionTLS12,
-			CurvePreferences:         []tls.CurveID{tls.CurveP521, tls.CurveP384, tls.CurveP256},
-			PreferServerCipherSuites: true,
+			ClientCAs:        certPool,
+			ClientAuth:       clientAuthType,
+			MinVersion:       tls.VersionTLS12,
+			CurvePreferences: []tls.CurveID{tls.CurveP521, tls.CurveP384, tls.CurveP256},
 			CipherSuites: []uint16{
 				tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
 				tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
@@ -203,11 +248,17 @@ func setup(
 		}
 		server := &http.Server{
 			Addr:      listenAddress,
+			Handler:   mux,
 			TLSConfig: tlsConfig,
 		}
-		level.Error(logger).Log(server.ListenAndServeTLS(opts.ServerTlsCertFile, opts.ServerTlsKeyFile))
-	} else {
-		level.Info(logger).Log("Listening on HTTP", listenAddress)
-		level.Error(logger).Log(http.ListenAndServe(listenAddress, nil))
+		klog.Fatal(server.ListenAndServeTLS(opts.ServerTlsCertFile, opts.ServerTlsKeyFile))
 	}
+
+	server := &http.Server{
+		Addr:    listenAddress,
+		Handler: mux,
+	}
+
+	klog.V(INFO).Infoln("Listening on HTTP", listenAddress)
+	klog.Fatal(server.ListenAndServe())
 }
